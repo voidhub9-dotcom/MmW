@@ -650,14 +650,14 @@ final class MITMManager: @unchecked Sendable {
     }
 
     func intercept(client: AsyncConnection, initialBytes: [UInt8], host: String, port: Int) async throws {
-        let listenerPort = try await port(forHost: host, port: port)
-        guard let loopbackPort = NWEndpoint.Port(rawValue: listenerPort) else { throw ProxyNetworkError.invalidPort }
+        let boundListenerPort = try await listenerPort(forHost: host, port: port)
+        guard let loopbackPort = NWEndpoint.Port(rawValue: boundListenerPort) else { throw ProxyNetworkError.invalidPort }
         let loopback = AsyncConnection(NWConnection(host: "127.0.0.1", port: loopbackPort, using: .tcp), queue: engine.queue)
         try await loopback.start(timeout: 5)
         _ = await Relay.pipe(client, initialToB: initialBytes, loopback, initialToA: [])
     }
 
-    private func port(forHost host: String, port: Int) async throws -> UInt16 {
+    private func listenerPort(forHost host: String, port: Int) async throws -> UInt16 {
         let key = "\(host):\(port)"
         if let existing = listeners.withLock({ dict -> UInt16? in
             guard var entry = dict[key] else { return nil }
