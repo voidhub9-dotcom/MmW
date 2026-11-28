@@ -32,9 +32,24 @@ final class X509Tests: XCTestCase {
     // MARK: - OpenSSL end-to-end
 
     func testCertificatesVerifyWithOpenSSL() throws {
-        guard let openssl = ["/usr/bin/openssl", "/opt/homebrew/bin/openssl", "/usr/local/bin/openssl"]
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            throw XCTSkip("openssl not available")
+        // macOS ships LibreSSL as /usr/bin/openssl, which lacks -verify_hostname; require real OpenSSL.
+        func isOpenSSL(_ path: String) -> Bool {
+            guard FileManager.default.isExecutableFile(atPath: path) else { return false }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: path)
+            p.arguments = ["version"]
+            let out = Pipe()
+            p.standardOutput = out
+            p.standardError = Pipe()
+            guard (try? p.run()) != nil else { return false }
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            p.waitUntilExit()
+            return text.hasPrefix("OpenSSL")
+        }
+        let candidates = ["/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt/openssl@3/bin/openssl",
+                          "/opt/homebrew/bin/openssl", "/usr/local/bin/openssl", "/usr/bin/openssl"]
+        guard let openssl = candidates.first(where: isOpenSSL) else {
+            throw XCTSkip("OpenSSL (not LibreSSL) not available")
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rp-x509-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
