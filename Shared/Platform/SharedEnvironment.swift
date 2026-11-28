@@ -8,16 +8,36 @@ import Foundation
 enum SharedEnvironment {
     static let appGroupInfoKey = "RPAppGroupIdentifier"
 
-    static var appGroupIdentifier: String? {
-        guard let value = Bundle.main.object(forInfoDictionaryKey: appGroupInfoKey) as? String,
-              !value.isEmpty, !value.contains("$(") else { return nil }
-        return value
+    /// App Group names to try, in order. Re-signing tools often replace bundle IDs and App Groups,
+    /// so besides the build-time value (Info.plist) we also try `group.<app bundle ID>`.
+    /// The extension's bundle ID is the app's plus ".tunnel".
+    static var appGroupCandidates: [String] {
+        var candidates: [String] = []
+        if let value = Bundle.main.object(forInfoDictionaryKey: appGroupInfoKey) as? String,
+           !value.isEmpty, !value.contains("$(") {
+            candidates.append(value)
+        }
+        if var bundleID = Bundle.main.bundleIdentifier {
+            if bundleID.hasSuffix(".tunnel") { bundleID.removeLast(".tunnel".count) }
+            let derived = "group." + bundleID
+            if !candidates.contains(derived) { candidates.append(derived) }
+        }
+        return candidates
     }
 
-    static let sharedContainerURL: URL? = {
-        guard let group = appGroupIdentifier else { return nil }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+    /// The first candidate this process is actually entitled to (non-nil container).
+    static let resolvedAppGroup: (identifier: String, container: URL)? = {
+        for group in appGroupCandidates {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+                return (group, url)
+            }
+        }
+        return nil
     }()
+
+    static var appGroupIdentifier: String? { resolvedAppGroup?.identifier }
+
+    static var sharedContainerURL: URL? { resolvedAppGroup?.container }
 
     static var isUsingAppGroup: Bool { sharedContainerURL != nil }
 
