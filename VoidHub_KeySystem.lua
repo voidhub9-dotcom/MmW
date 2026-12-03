@@ -1,14 +1,11 @@
 local CONFIG = {
 	LootLabsLink = "",
-
 	PremiumLink = "",
-
 	DiscordLink = "https://discord.gg/server",
 	WebsiteLink = "https://www.voidon.top",
-
-	LogoUrl = "https://pastevoid.lovable.app/img/Ru7BnfAV0N.png",
-
 	SaveFile = "VoidHub/key.txt",
+	AssetFolder = "VoidHub/assets",
+	AssetBase = "https://pastevoid.lovable.app/pack/oMf8Azh2aJ/",
 
 	SupportedGames = {
 	},
@@ -21,6 +18,12 @@ local CONFIG = {
 	end,
 }
 
+local ASSETS = {
+	"logo", "glow", "shadow",
+	"icon_key", "icon_paste", "icon_arrow", "icon_close", "icon_external",
+	"icon_crown", "icon_chat", "icon_globe", "icon_check", "icon_alert",
+}
+
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -28,23 +31,24 @@ local MarketplaceService = game:GetService("MarketplaceService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
-
 local env = (getgenv and getgenv()) or _G
-local httpGet = function(url) return game:HttpGet(url) end
-local setClip = setclipboard or toclipboard or (Clipboard and Clipboard.set)
+
 local hasFs = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
 local getAsset = getcustomasset or getsynasset
+local setClip = setclipboard or toclipboard
+local getClip = getclipboard
 
 local FONT = "rbxasset://fonts/families/GothamSSm.json"
-local function font(weight) return Font.new(FONT, weight or Enum.FontWeight.Regular) end
+local function font(w) return Font.new(FONT, w or Enum.FontWeight.Regular) end
 
-local COLORS = {
+local WHITE = Color3.new(1, 1, 1)
+local C = {
 	Card = Color3.fromRGB(11, 11, 11),
 	Field = Color3.fromRGB(21, 21, 21),
-	Text = Color3.fromRGB(255, 255, 255),
 	Sub = Color3.fromRGB(163, 163, 163),
 	Muted = Color3.fromRGB(122, 122, 122),
-	Placeholder = Color3.fromRGB(107, 107, 107),
+	Faint = Color3.fromRGB(107, 107, 107),
+	Link = Color3.fromRGB(189, 189, 189),
 	Green = Color3.fromRGB(52, 211, 153),
 	Red = Color3.fromRGB(248, 113, 113),
 	Amber = Color3.fromRGB(251, 191, 36),
@@ -56,55 +60,91 @@ local COLORS = {
 
 local function new(class, props, children)
 	local inst = Instance.new(class)
+	local parent
 	for k, v in pairs(props or {}) do
-		if k ~= "Parent" then inst[k] = v end
+		if k == "Parent" then parent = v else inst[k] = v end
 	end
 	for _, c in ipairs(children or {}) do c.Parent = inst end
-	if props and props.Parent then inst.Parent = props.Parent end
+	if parent then inst.Parent = parent end
 	return inst
 end
-
 local function corner(r) return new("UICorner", { CornerRadius = UDim.new(0, r) }) end
-local function stroke(color, transparency, thickness)
-	return new("UIStroke", {
-		Color = color, Transparency = transparency, Thickness = thickness or 1,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-	})
+local function stroke(color, tr, th)
+	return new("UIStroke", { Color = color, Transparency = tr, Thickness = th or 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 end
 local function pad(t, r, b, l)
-	return new("UIPadding", {
-		PaddingTop = UDim.new(0, t), PaddingRight = UDim.new(0, r),
-		PaddingBottom = UDim.new(0, b), PaddingLeft = UDim.new(0, l),
-	})
+	return new("UIPadding", { PaddingTop = UDim.new(0, t), PaddingRight = UDim.new(0, r), PaddingBottom = UDim.new(0, b), PaddingLeft = UDim.new(0, l) })
 end
-local function list(dir, spacing, hAlign, vAlign)
+local function list(dir, gap, h, v)
 	return new("UIListLayout", {
-		FillDirection = dir, Padding = UDim.new(0, spacing or 0),
-		HorizontalAlignment = hAlign or Enum.HorizontalAlignment.Left,
-		VerticalAlignment = vAlign or Enum.VerticalAlignment.Top,
-		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = dir, Padding = UDim.new(0, gap or 0), SortOrder = Enum.SortOrder.LayoutOrder,
+		HorizontalAlignment = h or Enum.HorizontalAlignment.Left, VerticalAlignment = v or Enum.VerticalAlignment.Top,
 	})
 end
-local function label(props)
+local function text(props)
 	props.BackgroundTransparency = 1
-	props.TextColor3 = props.TextColor3 or COLORS.Text
+	props.TextColor3 = props.TextColor3 or WHITE
 	props.FontFace = props.FontFace or font()
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
 	props.AutomaticSize = props.AutomaticSize or Enum.AutomaticSize.XY
 	return new("TextLabel", props)
 end
 local function tween(obj, t, goal)
-	TweenService:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), goal):Play()
+	local tw = TweenService:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), goal)
+	tw:Play()
+	return tw
 end
-local function hover(button, target, normal, hovered)
-	button.MouseEnter:Connect(function() tween(target, 0.15, hovered) end)
-	button.MouseLeave:Connect(function() tween(target, 0.2, normal) end)
+local function hover(btn, target, normal, over)
+	btn.MouseEnter:Connect(function() tween(target, 0.15, over) end)
+	btn.MouseLeave:Connect(function() tween(target, 0.2, normal) end)
 end
 
 local function ensureFolder(path)
-	local dir = path:match("^(.*)/[^/]+$")
-	if dir and makefolder and isfolder and not isfolder(dir) then pcall(makefolder, dir) end
+	if not (makefolder and isfolder) then return end
+	local acc = ""
+	for part in path:gmatch("[^/]+") do
+		acc = acc == "" and part or (acc .. "/" .. part)
+		if not isfolder(acc) then pcall(makefolder, acc) end
+	end
 end
+
+local Images = {}
+local function loadAssets()
+	if not (hasFs and getAsset) then return end
+	ensureFolder(CONFIG.AssetFolder)
+	local pending = #ASSETS
+	for _, name in ipairs(ASSETS) do
+		task.spawn(function()
+			local path = CONFIG.AssetFolder .. "/" .. name .. ".png"
+			local ok = pcall(function()
+				if not isfile(path) then
+					local data = game:HttpGet(CONFIG.AssetBase .. name .. ".png")
+					if type(data) ~= "string" or data:sub(2, 4) ~= "PNG" then error("bad png") end
+					writefile(path, data)
+				end
+			end)
+			if ok then
+				local okA, id = pcall(getAsset, path)
+				if okA and id then Images[name] = id end
+			end
+			pending = pending - 1
+		end)
+	end
+	local t0 = os.clock()
+	while pending > 0 and os.clock() - t0 < 8 do task.wait() end
+end
+loadAssets()
+
+local function icon(parent, name, size, color, props)
+	local img = new("ImageLabel", {
+		Name = name, Parent = parent, BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size),
+		Image = Images[name] or "", ImageColor3 = color or WHITE, ScaleType = Enum.ScaleType.Fit,
+	})
+	for k, v in pairs(props or {}) do img[k] = v end
+	img.Visible = Images[name] ~= nil
+	return img
+end
+
 local function readSavedKey()
 	if not hasFs then return nil end
 	local ok, data = pcall(function() return isfile(CONFIG.SaveFile) and readfile(CONFIG.SaveFile) end)
@@ -113,34 +153,18 @@ local function readSavedKey()
 end
 local function saveKey(key)
 	if not hasFs then return end
-	ensureFolder(CONFIG.SaveFile)
+	ensureFolder(CONFIG.SaveFile:match("^(.*)/[^/]+$") or "")
 	pcall(writefile, CONFIG.SaveFile, key)
 end
 local function clearSavedKey()
 	if hasFs and delfile then pcall(function() if isfile(CONFIG.SaveFile) then delfile(CONFIG.SaveFile) end end) end
 end
-
-local function loadLogo()
-	if not (hasFs and getAsset and CONFIG.LogoUrl ~= "") then return nil end
-	local path = "VoidHub/logo.png"
-	local ok = pcall(function()
-		if not isfile(path) then
-			ensureFolder(path)
-			writefile(path, httpGet(CONFIG.LogoUrl))
-		end
-	end)
-	if not ok then return nil end
-	local okAsset, asset = pcall(getAsset, path)
-	return okAsset and asset or nil
-end
-
 local function detectGame()
 	local name = CONFIG.SupportedGames[game.PlaceId]
 	if name then return name, true end
 	local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, game.PlaceId)
 	return (ok and info and info.Name) or "This game", false
 end
-
 local function validate(key)
 	local ok, res, msg = pcall(CONFIG.ValidateKey, key)
 	if not ok then return false, "Key check failed: " .. tostring(res) end
@@ -149,14 +173,20 @@ end
 
 if env.VoidHubKeyUI and env.VoidHubKeyUI.Parent then env.VoidHubKeyUI:Destroy() end
 
-local guiParent = (gethui and gethui()) or (pcall(function() return game:GetService("CoreGui").Name end) and game:GetService("CoreGui")) or LocalPlayer:WaitForChild("PlayerGui")
+local guiParent
+do
+	local ok, hui = pcall(function() return gethui and gethui() end)
+	if ok and hui then
+		guiParent = hui
+	else
+		local okC, core = pcall(function() return game:GetService("CoreGui") end)
+		guiParent = (okC and core) or LocalPlayer:WaitForChild("PlayerGui")
+	end
+end
 
 local Gui = new("ScreenGui", {
-	Name = "VoidHubKeySystem",
-	IgnoreGuiInset = true,
-	ResetOnSpawn = false,
-	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	DisplayOrder = 999,
+	Name = "VoidHubKeySystem", IgnoreGuiInset = true, ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999,
 })
 if syn and syn.protect_gui then pcall(syn.protect_gui, Gui) end
 Gui.Parent = guiParent
@@ -167,226 +197,212 @@ local Dim = new("Frame", {
 	BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, BorderSizePixel = 0,
 })
 
-local Card = new("Frame", {
-	Name = "Card", Parent = Gui,
-	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(520, 0), AutomaticSize = Enum.AutomaticSize.Y,
-	BackgroundColor3 = COLORS.Card, BorderSizePixel = 0, ClipsDescendants = true,
-}, { corner(28), stroke(Color3.new(1, 1, 1), 0.9), list(Enum.FillDirection.Vertical, 0, Enum.HorizontalAlignment.Center) })
+local CARD_W = 520
+local Holder = new("Frame", {
+	Name = "Holder", Parent = Gui, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(CARD_W, 600), BackgroundTransparency = 1,
+})
+local Scale = new("UIScale", { Parent = Holder, Scale = 1 })
 
-local Scale = new("UIScale", { Parent = Card, Scale = 1 })
+new("ImageLabel", {
+	Name = "Shadow", Parent = Holder, ZIndex = 0, BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 18),
+	Size = UDim2.new(1, 90, 1, 90), Image = Images.shadow or "", ImageTransparency = 0.35,
+	ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(96, 96, 160, 160),
+})
+
+local Card = new("Frame", {
+	Name = "Card", Parent = Holder, ZIndex = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundColor3 = C.Card, BorderSizePixel = 0, ClipsDescendants = true,
+}, { corner(28), stroke(WHITE, 0.9) })
+
+new("ImageLabel", {
+	Name = "Glow", Parent = Card, ZIndex = 1, BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 70),
+	Size = UDim2.fromOffset(460, 400), Image = Images.glow or "", ImageTransparency = 0.82,
+})
+
+local Body = new("Frame", {
+	Name = "Body", Parent = Card, ZIndex = 2, BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+}, { list(Enum.FillDirection.Vertical, 0, Enum.HorizontalAlignment.Center) })
+
+local function syncHolder()
+	local s = Scale.Scale
+	if s > 0 then Holder.Size = UDim2.fromOffset(CARD_W, Card.AbsoluteSize.Y / s) end
+end
 local function updateScale()
 	local vp = Camera.ViewportSize
-	local s = math.min(1, (vp.X * 0.92) / 520, (vp.Y * 0.92) / 610)
-	Scale.Scale = math.max(s, 0.45)
+	local h = math.max(Card.AbsoluteSize.Y / math.max(Scale.Scale, 0.01), 560)
+	Scale.Scale = math.clamp(math.min(vp.X * 0.9 / CARD_W, vp.Y * 0.9 / h), 0.45, 1)
+	syncHolder()
 end
-updateScale()
-local scaleConn = Camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
-
-local GlowFrame = new("Frame", {
-	Name = "GlowSoft", Parent = Card, ZIndex = 0,
-	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 30),
-	Size = UDim2.fromOffset(420, 300), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
-}, {
-	corner(999),
-	new("UIGradient", {
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.72),
-			NumberSequenceKeypoint.new(0.5, 0.9),
-			NumberSequenceKeypoint.new(1, 1),
-		}),
-		Rotation = 90,
-	}),
-})
 
 local Hero = new("Frame", {
-	Name = "Hero", Parent = Card, LayoutOrder = 1, BackgroundTransparency = 1,
+	Name = "Hero", Parent = Body, LayoutOrder = 1, BackgroundTransparency = 1,
 	Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-}, { pad(44, 0, 30, 0), list(Enum.FillDirection.Vertical, 14, Enum.HorizontalAlignment.Center) })
+}, { pad(40, 0, 28, 0), list(Enum.FillDirection.Vertical, 14, Enum.HorizontalAlignment.Center) })
 
 local LogoBox = new("Frame", { Name = "Logo", Parent = Hero, LayoutOrder = 1, BackgroundTransparency = 1, Size = UDim2.fromOffset(84, 84) })
-local logoAsset = loadLogo()
-if logoAsset then
-	new("ImageLabel", {
-		Parent = LogoBox, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-		Image = logoAsset, ImageColor3 = Color3.new(1, 1, 1), ScaleType = Enum.ScaleType.Fit,
-	})
+if Images.logo then
+	icon(LogoBox, "logo", 84, WHITE)
 else
-	label({
-		Parent = LogoBox, Text = "V", TextSize = 72, FontFace = font(Enum.FontWeight.Bold),
-		AutomaticSize = Enum.AutomaticSize.None, Size = UDim2.fromScale(1, 1),
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
+	text({ Parent = LogoBox, Text = "V", TextSize = 72, FontFace = font(Enum.FontWeight.Bold),
+		AutomaticSize = Enum.AutomaticSize.None, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
 end
 
-local Titles = new("Frame", {
-	Parent = Hero, LayoutOrder = 2, BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY,
-}, { list(Enum.FillDirection.Vertical, 6, Enum.HorizontalAlignment.Center) })
-label({ Parent = Titles, LayoutOrder = 1, Text = "Void Hub", TextSize = 30, FontFace = font(Enum.FontWeight.Bold) })
-label({ Parent = Titles, LayoutOrder = 2, Text = "Enter your key to continue", TextSize = 15, TextColor3 = COLORS.Sub })
+local Titles = new("Frame", { Parent = Hero, LayoutOrder = 2, BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY },
+	{ list(Enum.FillDirection.Vertical, 6, Enum.HorizontalAlignment.Center) })
+text({ Parent = Titles, LayoutOrder = 1, Text = "Void Hub", TextSize = 30, FontFace = font(Enum.FontWeight.Bold) })
+text({ Parent = Titles, LayoutOrder = 2, Text = "Enter your key to continue", TextSize = 15, TextColor3 = C.Sub })
 
 local gameName, supported = detectGame()
-local pillColor = supported and COLORS.Green or COLORS.Amber
+local pc = supported and C.Green or C.Amber
 local Pill = new("Frame", {
 	Name = "GamePill", Parent = Hero, LayoutOrder = 3, AutomaticSize = Enum.AutomaticSize.XY,
-	BackgroundColor3 = pillColor, BackgroundTransparency = 0.88, BorderSizePixel = 0,
-}, {
-	corner(999), stroke(pillColor, 0.65), pad(8, 14, 8, 14),
-	list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center),
-})
-new("Frame", { Parent = Pill, LayoutOrder = 1, Size = UDim2.fromOffset(8, 8), BackgroundColor3 = pillColor, BorderSizePixel = 0 }, { corner(999) })
-label({
-	Parent = Pill, LayoutOrder = 2, TextSize = 13, FontFace = font(Enum.FontWeight.SemiBold), TextColor3 = pillColor,
-	Text = supported and (gameName .. " supported") or "Game not supported",
-})
+	BackgroundColor3 = pc, BackgroundTransparency = 0.88, BorderSizePixel = 0,
+}, { corner(999), stroke(pc, 0.65), pad(7, 14, 7, 12), list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
+local pillIcon = supported and "icon_check" or "icon_alert"
+if Images[pillIcon] then
+	icon(Pill, pillIcon, 14, pc, { LayoutOrder = 1 })
+else
+	new("Frame", { Parent = Pill, LayoutOrder = 1, Size = UDim2.fromOffset(8, 8), BackgroundColor3 = pc, BorderSizePixel = 0 }, { corner(999) })
+end
+text({ Parent = Pill, LayoutOrder = 2, TextSize = 13, FontFace = font(Enum.FontWeight.Medium), TextColor3 = pc,
+	Text = supported and (gameName .. " supported") or "Game not supported" })
 
 local Form = new("Frame", {
-	Name = "Form", Parent = Card, LayoutOrder = 2, BackgroundTransparency = 1,
+	Name = "Form", Parent = Body, LayoutOrder = 2, BackgroundTransparency = 1,
 	Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-}, { pad(0, 32, 24, 32), list(Enum.FillDirection.Vertical, 12, Enum.HorizontalAlignment.Center) })
+}, { pad(0, 32, 26, 32), list(Enum.FillDirection.Vertical, 12, Enum.HorizontalAlignment.Center) })
 
 local Field = new("Frame", {
-	Name = "InputKey", Parent = Form, LayoutOrder = 1,
-	Size = UDim2.new(1, 0, 0, 58), BackgroundColor3 = COLORS.Field, BorderSizePixel = 0,
-}, { corner(16), pad(0, 14, 0, 18) })
-local FieldStroke = stroke(Color3.new(1, 1, 1), 0.86)
+	Name = "InputKey", Parent = Form, LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 58),
+	BackgroundColor3 = C.Field, BorderSizePixel = 0,
+}, { corner(16) })
+local FieldStroke = stroke(WHITE, 0.86)
 FieldStroke.Parent = Field
 
-label({
-	Parent = Field, Text = "🔑", TextSize = 16, AutomaticSize = Enum.AutomaticSize.None,
-	Size = UDim2.fromOffset(22, 58), TextXAlignment = Enum.TextXAlignment.Center, TextTransparency = 0.4,
-})
+local keyIconShown = Images.icon_key ~= nil
+icon(Field, "icon_key", 20, C.Muted, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.5, 0) })
 local KeyBox = new("TextBox", {
-	Name = "KeyBox", Parent = Field,
-	Position = UDim2.fromOffset(34, 0), Size = UDim2.new(1, -100, 1, 0),
-	BackgroundTransparency = 1, ClearTextOnFocus = false, Text = "",
-	PlaceholderText = "Paste your key here", PlaceholderColor3 = COLORS.Placeholder,
-	TextColor3 = COLORS.Text, TextSize = 16, FontFace = font(), TextXAlignment = Enum.TextXAlignment.Left,
-	TextTruncate = Enum.TextTruncate.AtEnd,
+	Name = "KeyBox", Parent = Field, BackgroundTransparency = 1, ClearTextOnFocus = false, Text = "",
+	Position = UDim2.fromOffset(keyIconShown and 50 or 18, 0), Size = UDim2.new(1, (keyIconShown and -50 or -18) - 98, 1, 0),
+	PlaceholderText = "Paste your key here", PlaceholderColor3 = C.Faint, TextColor3 = WHITE, TextSize = 16,
+	FontFace = font(), TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 })
 local PasteBtn = new("TextButton", {
-	Name = "PasteBtn", Parent = Field, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-	Size = UDim2.fromOffset(60, 34), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.94,
-	AutoButtonColor = false, Text = "Paste", TextSize = 14, FontFace = font(Enum.FontWeight.SemiBold), TextColor3 = COLORS.Text,
-}, { corner(10) })
-hover(PasteBtn, PasteBtn, { BackgroundTransparency = 0.94 }, { BackgroundTransparency = 0.86 })
-
-KeyBox.Focused:Connect(function() tween(FieldStroke, 0.15, { Transparency = 0.6 }) end)
+	Name = "PasteBtn", Parent = Field, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+	Size = UDim2.fromOffset(84, 38), BackgroundColor3 = WHITE, BackgroundTransparency = 0.93, AutoButtonColor = false, Text = "",
+}, { corner(11), list(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center) })
+icon(PasteBtn, "icon_paste", 15, WHITE, { LayoutOrder = 1 })
+text({ Parent = PasteBtn, LayoutOrder = 2, Text = "Paste", TextSize = 14, FontFace = font(Enum.FontWeight.Medium) })
+hover(PasteBtn, PasteBtn, { BackgroundTransparency = 0.93 }, { BackgroundTransparency = 0.85 })
+KeyBox.Focused:Connect(function() tween(FieldStroke, 0.15, { Transparency = 0.55 }) end)
 KeyBox.FocusLost:Connect(function() tween(FieldStroke, 0.2, { Transparency = 0.86 }) end)
 
 local Continue = new("TextButton", {
-	Name = "ContinueBtn", Parent = Form, LayoutOrder = 2,
-	Size = UDim2.new(1, 0, 0, 58), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
-	AutoButtonColor = false, Text = "Continue  →", TextSize = 17, FontFace = font(Enum.FontWeight.SemiBold),
-	TextColor3 = COLORS.Card,
-}, { corner(16) })
-hover(Continue, Continue, { BackgroundColor3 = Color3.new(1, 1, 1) }, { BackgroundColor3 = Color3.fromRGB(225, 225, 225) })
+	Name = "ContinueBtn", Parent = Form, LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 58),
+	BackgroundColor3 = WHITE, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
+}, { corner(16), list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center) })
+local ContinueText = text({ Parent = Continue, LayoutOrder = 1, Text = "Continue", TextSize = 17, FontFace = font(Enum.FontWeight.Bold), TextColor3 = C.Card })
+local ContinueIcon = icon(Continue, "icon_arrow", 18, C.Card, { LayoutOrder = 2 })
+hover(Continue, Continue, { BackgroundColor3 = WHITE }, { BackgroundColor3 = Color3.fromRGB(226, 226, 226) })
 
-local Status = label({
-	Name = "Status", Parent = Form, LayoutOrder = 3, Text = "", TextSize = 14, TextColor3 = COLORS.Sub,
-	AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0),
-	TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Visible = false,
-})
+local Status = new("Frame", {
+	Name = "Status", Parent = Form, LayoutOrder = 3, BackgroundTransparency = 1, Visible = false,
+	Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+}, { list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center) })
+local StatusIcon = icon(Status, "icon_alert", 15, C.Red, { LayoutOrder = 1 })
+local StatusText = text({ Parent = Status, LayoutOrder = 2, Text = "", TextSize = 14, TextColor3 = C.Sub })
 
-local Or = new("Frame", {
-	Name = "Or", Parent = Form, LayoutOrder = 4, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30),
-})
-new("Frame", { Parent = Or, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.new(0.5, -80, 0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.9, BorderSizePixel = 0 })
-new("Frame", { Parent = Or, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), Size = UDim2.new(0.5, -80, 0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.9, BorderSizePixel = 0 })
-label({
-	Parent = Or, Text = "Don't have a key?", TextSize = 13, FontFace = font(Enum.FontWeight.Medium), TextColor3 = COLORS.Muted,
-	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), TextXAlignment = Enum.TextXAlignment.Center,
-})
-
-local Row = new("Frame", {
-	Name = "GetRow", Parent = Form, LayoutOrder = 5, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 66),
-}, { list(Enum.FillDirection.Horizontal, 12) })
-
-local showPremium = CONFIG.PremiumLink ~= ""
-local halfWidth = showPremium and UDim2.new(0.5, -6, 1, 0) or UDim2.new(1, 0, 1, 0)
-
-local function bigButton(name, order, title, sub, icon, bg, titleColor, subColor)
-	local b = new("TextButton", {
-		Name = name, Parent = Row, LayoutOrder = order, Size = halfWidth,
-		BackgroundColor3 = bg, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
-	}, { corner(16), pad(0, 16, 0, 16) })
-	label({ Parent = b, Text = title, TextSize = 16, FontFace = font(Enum.FontWeight.Bold), TextColor3 = titleColor, Position = UDim2.new(0, 0, 0.5, -19) })
-	label({ Parent = b, Text = sub, TextSize = 13, FontFace = font(Enum.FontWeight.Medium), TextColor3 = subColor, Position = UDim2.new(0, 0, 0.5, 3) })
-	label({
-		Parent = b, Text = icon, TextSize = 18, TextColor3 = titleColor, AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, 0, 0.5, 0), TextXAlignment = Enum.TextXAlignment.Right,
+local Or = new("Frame", { Name = "Or", Parent = Form, LayoutOrder = 4, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 28) })
+for _, side in ipairs({ 0, 1 }) do
+	new("Frame", {
+		Parent = Or, AnchorPoint = Vector2.new(side, 0.5), Position = UDim2.fromScale(side, 0.5),
+		Size = UDim2.new(0.5, -82, 0, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.9, BorderSizePixel = 0,
 	})
+end
+text({ Parent = Or, Text = "Don't have a key?", TextSize = 13, FontFace = font(Enum.FontWeight.Medium), TextColor3 = C.Muted,
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), TextXAlignment = Enum.TextXAlignment.Center })
+
+local Row = new("Frame", { Name = "GetRow", Parent = Form, LayoutOrder = 5, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 68) },
+	{ list(Enum.FillDirection.Horizontal, 12) })
+
+local function bigButton(name, order, title, sub, iconName, bg, tc, sc)
+	local b = new("TextButton", {
+		Name = name, Parent = Row, LayoutOrder = order, Size = UDim2.new(0.5, -6, 1, 0),
+		BackgroundColor3 = bg, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
+	}, { corner(16) })
+	text({ Parent = b, Text = title, TextSize = 16, FontFace = font(Enum.FontWeight.Bold), TextColor3 = tc, Position = UDim2.new(0, 18, 0.5, -19) })
+	text({ Parent = b, Text = sub, TextSize = 13, FontFace = font(Enum.FontWeight.Medium), TextColor3 = sc, Position = UDim2.new(0, 18, 0.5, 3) })
+	icon(b, iconName, 20, tc, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, 0) })
 	return b
 end
 
-local GetKey = bigButton("GetKeyBtn", 1, "Get Key", "Free via LootLabs", "↗", COLORS.Field, COLORS.Text, Color3.fromRGB(138, 138, 138))
-local GetKeyStroke = stroke(Color3.new(1, 1, 1), 0.88)
-GetKeyStroke.Parent = GetKey
-hover(GetKey, GetKeyStroke, { Transparency = 0.88 }, { Transparency = 0.7 })
+local GetKey = bigButton("GetKeyBtn", 1, "Get Key", "Free via LootLabs", "icon_external", C.Field, WHITE, Color3.fromRGB(138, 138, 138))
+local GetStroke = stroke(WHITE, 0.88)
+GetStroke.Parent = GetKey
+hover(GetKey, GetStroke, { Transparency = 0.88 }, { Transparency = 0.7 })
 
-local Premium
-if showPremium then
-	Premium = bigButton("PremiumBtn", 2, "Premium", "No key needed", "👑", Color3.new(1, 1, 1), COLORS.GoldText, COLORS.GoldSub)
-	new("UIGradient", { Parent = Premium, Color = ColorSequence.new(COLORS.GoldA, COLORS.GoldB) })
-end
+local Premium = bigButton("PremiumBtn", 2, "Premium", "No key needed", "icon_crown", WHITE, C.GoldText, C.GoldSub)
+local PremiumGrad = new("UIGradient", { Parent = Premium, Color = ColorSequence.new(C.GoldA, C.GoldB) })
+hover(Premium, PremiumGrad, { Rotation = 0 }, { Rotation = 25 })
 
 local Footer = new("Frame", {
-	Name = "Footer", Parent = Card, LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 56),
-	BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.97, BorderSizePixel = 0,
-}, { pad(0, 32, 0, 32) })
-new("Frame", { Parent = Footer, Size = UDim2.new(1, 64, 0, 1), Position = UDim2.fromOffset(-32, 0), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.93, BorderSizePixel = 0 })
-
-local Links = new("Frame", {
-	Parent = Footer, BackgroundTransparency = 1, Size = UDim2.new(0.6, 0, 1, 0),
-}, { list(Enum.FillDirection.Horizontal, 18, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
-local function footLink(text, order)
+	Name = "Footer", Parent = Body, LayoutOrder = 3, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 58),
+})
+new("Frame", { Parent = Footer, Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.93, BorderSizePixel = 0 })
+local Links = new("Frame", { Parent = Footer, BackgroundTransparency = 1, Position = UDim2.fromOffset(32, 0), Size = UDim2.new(0.6, 0, 1, 0) },
+	{ list(Enum.FillDirection.Horizontal, 20, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
+local function footLink(iconName, label, order)
 	local b = new("TextButton", {
-		Parent = Links, LayoutOrder = order, BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY,
-		Text = text, TextSize = 14, FontFace = font(Enum.FontWeight.Medium), TextColor3 = Color3.fromRGB(189, 189, 189),
-	})
-	hover(b, b, { TextColor3 = Color3.fromRGB(189, 189, 189) }, { TextColor3 = COLORS.Text })
+		Parent = Links, LayoutOrder = order, BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY, Text = "",
+	}, { list(Enum.FillDirection.Horizontal, 7, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
+	local ic = icon(b, iconName, 16, C.Link, { LayoutOrder = 1 })
+	local tx = text({ Parent = b, LayoutOrder = 2, Text = label, TextSize = 14, FontFace = font(Enum.FontWeight.Medium), TextColor3 = C.Link })
+	b.MouseEnter:Connect(function() tween(tx, 0.15, { TextColor3 = WHITE }) tween(ic, 0.15, { ImageColor3 = WHITE }) end)
+	b.MouseLeave:Connect(function() tween(tx, 0.2, { TextColor3 = C.Link }) tween(ic, 0.2, { ImageColor3 = C.Link }) end)
 	return b
 end
-local DiscordBtn = footLink("💬  Discord", 1)
-local WebsiteBtn = footLink("🌐  Website", 2)
-label({
-	Parent = Footer, Text = "Key saved after first use", TextSize = 13, TextColor3 = Color3.fromRGB(107, 107, 107),
-	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), TextXAlignment = Enum.TextXAlignment.Right,
-})
+local DiscordBtn = footLink("icon_chat", "Discord", 1)
+local WebsiteBtn = footLink("icon_globe", "Website", 2)
+text({ Parent = Footer, Text = "Key saved after first use", TextSize = 13, TextColor3 = C.Faint,
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -32, 0.5, 0), TextXAlignment = Enum.TextXAlignment.Right })
 
-local Overlay = new("Frame", {
-	Name = "Overlay", Parent = Card, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 0, ZIndex = 0,
-})
 local CloseBtn = new("TextButton", {
-	Name = "CloseBtn", Parent = Overlay, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18, 0, 18),
-	Size = UDim2.fromOffset(38, 38), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.94,
-	AutoButtonColor = false, Text = "✕", TextSize = 16, FontFace = font(Enum.FontWeight.SemiBold),
-	TextColor3 = Color3.fromRGB(212, 212, 212), ZIndex = 5,
+	Name = "CloseBtn", Parent = Card, ZIndex = 5, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18, 0, 18),
+	Size = UDim2.fromOffset(38, 38), BackgroundColor3 = WHITE, BackgroundTransparency = 0.94, AutoButtonColor = false,
+	Text = Images.icon_close and "" or "X", TextSize = 15, FontFace = font(Enum.FontWeight.Bold), TextColor3 = Color3.fromRGB(212, 212, 212),
 }, { corner(12) })
+icon(CloseBtn, "icon_close", 16, Color3.fromRGB(212, 212, 212), { ZIndex = 6, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 hover(CloseBtn, CloseBtn, { BackgroundTransparency = 0.94 }, { BackgroundTransparency = 0.86 })
 
-GlowFrame.Parent = Overlay
-GlowFrame.Position = UDim2.new(0.5, 0, 0, 30)
+local connections = {}
+table.insert(connections, Card:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncHolder))
+table.insert(connections, Camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale))
 
-local busy = false
-local connections = { scaleConn }
-
-local function setStatus(text, color)
-	Status.Text = text or ""
-	Status.TextColor3 = color or COLORS.Sub
-	Status.Visible = text ~= nil and text ~= ""
+local function setStatus(msg, color, iconName)
+	if not msg or msg == "" then Status.Visible = false return end
+	StatusText.Text = msg
+	StatusText.TextColor3 = color or C.Sub
+	if iconName and Images[iconName] then
+		StatusIcon.Image = Images[iconName]
+		StatusIcon.ImageColor3 = color or C.Sub
+		StatusIcon.Visible = true
+	else
+		StatusIcon.Visible = false
+	end
+	Status.Visible = true
 end
 
-local function copy(text, okMsg)
-	if text == nil or text == "" then
-		setStatus("Link not set", COLORS.Red)
-		return
-	end
+local function copy(value, okMsg)
+	if not value or value == "" then setStatus("Link not set yet", C.Amber, "icon_alert") return end
 	if setClip then
-		pcall(setClip, text)
-		setStatus(okMsg, COLORS.Green)
+		pcall(setClip, value)
+		setStatus(okMsg, C.Green, "icon_check")
 	else
-		setStatus(text, COLORS.Sub)
+		setStatus(value, C.Sub)
 	end
 end
 
@@ -398,10 +414,16 @@ local function close()
 	tween(Dim, 0.25, { BackgroundTransparency = 1 })
 	tween(Scale, 0.25, { Scale = Scale.Scale * 0.92 })
 	tween(Card, 0.25, { BackgroundTransparency = 1 })
-	for _, d in ipairs(Card:GetDescendants()) do
-		if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then tween(d, 0.2, { TextTransparency = 1 }) end
-		if d:IsA("ImageLabel") then tween(d, 0.2, { ImageTransparency = 1 }) end
-		if d:IsA("UIStroke") then tween(d, 0.2, { Transparency = 1 }) end
+	for _, d in ipairs(Holder:GetDescendants()) do
+		if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
+			tween(d, 0.2, { TextTransparency = 1, BackgroundTransparency = 1 })
+		elseif d:IsA("ImageLabel") then
+			tween(d, 0.2, { ImageTransparency = 1 })
+		elseif d:IsA("Frame") then
+			tween(d, 0.2, { BackgroundTransparency = 1 })
+		elseif d:IsA("UIStroke") then
+			tween(d, 0.2, { Transparency = 1 })
+		end
 	end
 	task.delay(0.3, function()
 		Gui:Destroy()
@@ -411,7 +433,7 @@ end
 
 local function unlock(key)
 	saveKey(key)
-	setStatus("Key accepted — loading Void Hub…", COLORS.Green)
+	setStatus("Key accepted, loading Void Hub", C.Green, "icon_check")
 	task.delay(0.6, function()
 		close()
 		task.spawn(function()
@@ -421,51 +443,48 @@ local function unlock(key)
 	end)
 end
 
+local busy = false
 local function submit()
-	if busy then return end
+	if busy or closing then return end
 	local key = (KeyBox.Text or ""):gsub("%s+", "")
-	if key == "" then
-		setStatus("Paste your key first", COLORS.Amber)
-		return
-	end
+	if key == "" then setStatus("Paste your key first", C.Amber, "icon_alert") return end
 	busy = true
-	Continue.Text = "Checking…"
+	ContinueText.Text = "Checking..."
+	ContinueIcon.Visible = false
 	setStatus(nil)
 	local ok, msg = validate(key)
 	busy = false
-	Continue.Text = "Continue  →"
+	ContinueText.Text = "Continue"
+	ContinueIcon.Visible = Images.icon_arrow ~= nil
 	if ok then
 		unlock(key)
 	else
-		setStatus(msg or "Invalid key", COLORS.Red)
-		tween(FieldStroke, 0.1, { Color = COLORS.Red, Transparency = 0.3 })
-		task.delay(1.2, function() tween(FieldStroke, 0.3, { Color = Color3.new(1, 1, 1), Transparency = 0.86 }) end)
+		setStatus(msg or "Invalid key", C.Red, "icon_alert")
+		tween(FieldStroke, 0.1, { Color = C.Red, Transparency = 0.3 })
+		task.delay(1.2, function() tween(FieldStroke, 0.3, { Color = WHITE, Transparency = 0.86 }) end)
 	end
 end
 
 Continue.MouseButton1Click:Connect(submit)
 KeyBox.FocusLost:Connect(function(enter) if enter then submit() end end)
-
 PasteBtn.MouseButton1Click:Connect(function()
-	local getClip = getclipboard or (Clipboard and Clipboard.get)
 	if getClip then
-		local ok, text = pcall(getClip)
-		if ok and type(text) == "string" then KeyBox.Text = text:gsub("%s+", "") return end
+		local ok, v = pcall(getClip)
+		if ok and type(v) == "string" and v ~= "" then KeyBox.Text = (v:gsub("%s+", "")) return end
 	end
 	KeyBox:CaptureFocus()
 end)
-
-GetKey.MouseButton1Click:Connect(function() copy(CONFIG.LootLabsLink, "LootLabs link copied — open it in your browser") end)
-if Premium then Premium.MouseButton1Click:Connect(function() copy(CONFIG.PremiumLink, "Premium link copied") end) end
+GetKey.MouseButton1Click:Connect(function() copy(CONFIG.LootLabsLink, "LootLabs link copied, open it in your browser") end)
+Premium.MouseButton1Click:Connect(function() copy(CONFIG.PremiumLink, "Premium link copied") end)
 DiscordBtn.MouseButton1Click:Connect(function() copy(CONFIG.DiscordLink, "Discord link copied") end)
 WebsiteBtn.MouseButton1Click:Connect(function() copy(CONFIG.WebsiteLink, "Website link copied") end)
 CloseBtn.MouseButton1Click:Connect(close)
 
 do
-	local dragging, dragStart, startPos
+	local dragging, startInput, startPos
 	table.insert(connections, Card.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging, dragStart, startPos = true, input.Position, Card.Position
+			dragging, startInput, startPos = true, input.Position, Holder.Position
 			input.Changed:Connect(function()
 				if input.UserInputState == Enum.UserInputState.End then dragging = false end
 			end)
@@ -473,28 +492,30 @@ do
 	end))
 	table.insert(connections, UserInputService.InputChanged:Connect(function(input)
 		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local d = input.Position - dragStart
-			Card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			local d = input.Position - startInput
+			Holder.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 		end
 	end))
 end
 
-tween(Dim, 0.3, { BackgroundTransparency = 0.5 })
-local target = Scale.Scale
-Scale.Scale = target * 0.9
-tween(Scale, 0.35, { Scale = target })
+tween(Dim, 0.3, { BackgroundTransparency = 0.45 })
+task.defer(function()
+	updateScale()
+	local target = Scale.Scale
+	Scale.Scale = target * 0.92
+	tween(Scale, 0.35, { Scale = target })
+end)
 
 local saved = readSavedKey()
 if saved then
 	KeyBox.Text = saved
 	task.spawn(function()
-		setStatus("Checking saved key…", COLORS.Sub)
-		local ok = validate(saved)
-		if ok then
+		setStatus("Checking saved key...", C.Sub)
+		if validate(saved) then
 			unlock(saved)
 		else
 			clearSavedKey()
-			setStatus("Saved key expired — get a new one", COLORS.Amber)
+			setStatus("Saved key expired, get a new one", C.Amber, "icon_alert")
 		end
 	end)
 end
