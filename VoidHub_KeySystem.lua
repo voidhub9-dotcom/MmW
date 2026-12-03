@@ -1,46 +1,25 @@
---[[
-	Void Hub - Key System (v4 design)
-	Compact centered card: logo, key input, Continue, Get Key (LootLabs), Premium, Discord/Website.
-
-	Fill in CONFIG below. Nothing else needs editing.
-]]
-
 local CONFIG = {
-	-- LootLabs link that "Get Key" copies. REQUIRED: unset until you paste yours.
 	LootLabsLink = "",
 
-	-- Premium purchase link (copied by the Premium button). Leave "" to hide the button.
 	PremiumLink = "",
 
 	DiscordLink = "https://discord.gg/server",
 	WebsiteLink = "https://www.voidon.top",
 
-	-- Logo PNG. Loaded through the executor (HttpGet + writefile + getcustomasset).
-	-- If the executor lacks those functions, a "V" text logo is shown instead.
 	LogoUrl = "https://pastevoid.lovable.app/img/Ru7BnfAV0N.png",
 
-	-- Where the key is remembered between runs (writefile/readfile).
 	SaveFile = "VoidHub/key.txt",
 
-	-- PlaceIds you support -> display name. Unlisted games show "Game not supported".
-	-- Fill with your real PlaceIds.
 	SupportedGames = {
-		-- [1234567890] = "Blox Fruits",
 	},
 
-	-- Key check. REQUIRED: replace with your real check (e.g. your LootLabs / backend API).
-	-- Must return: ok (boolean), message (string, optional). Runs inside a pcall.
 	ValidateKey = function(key)
 		return false, "Key check is not set up yet"
 	end,
 
-	-- Runs once the key is accepted (load your hub here).
 	OnUnlocked = function(key)
-		-- loadstring(game:HttpGet("YOUR_HUB_URL"))()
 	end,
 }
-
----------------------------------------------------------------------------------------------
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -74,9 +53,6 @@ local COLORS = {
 	GoldText = Color3.fromRGB(35, 26, 4),
 	GoldSub = Color3.fromRGB(90, 69, 16),
 }
-
----------------------------------------------------------------------------------------------
--- helpers
 
 local function new(class, props, children)
 	local inst = Instance.new(class)
@@ -171,9 +147,6 @@ local function validate(key)
 	return res == true, msg
 end
 
----------------------------------------------------------------------------------------------
--- single instance
-
 if env.VoidHubKeyUI and env.VoidHubKeyUI.Parent then env.VoidHubKeyUI:Destroy() end
 
 local guiParent = (gethui and gethui()) or (pcall(function() return game:GetService("CoreGui").Name end) and game:GetService("CoreGui")) or LocalPlayer:WaitForChild("PlayerGui")
@@ -194,7 +167,6 @@ local Dim = new("Frame", {
 	BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, BorderSizePixel = 0,
 })
 
--- Card: designed at 520 px wide, scaled down on small screens.
 local Card = new("Frame", {
 	Name = "Card", Parent = Gui,
 	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
@@ -211,7 +183,6 @@ end
 updateScale()
 local scaleConn = Camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
 
--- Soft glow behind the logo (parented to the overlay later so the list layout ignores it)
 local GlowFrame = new("Frame", {
 	Name = "GlowSoft", Parent = Card, ZIndex = 0,
 	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 30),
@@ -227,8 +198,6 @@ local GlowFrame = new("Frame", {
 		Rotation = 90,
 	}),
 })
----------------------------------------------------------------------------------------------
--- Hero
 
 local Hero = new("Frame", {
 	Name = "Hero", Parent = Card, LayoutOrder = 1, BackgroundTransparency = 1,
@@ -270,9 +239,6 @@ label({
 	Parent = Pill, LayoutOrder = 2, TextSize = 13, FontFace = font(Enum.FontWeight.SemiBold), TextColor3 = pillColor,
 	Text = supported and (gameName .. " supported") or "Game not supported",
 })
-
----------------------------------------------------------------------------------------------
--- Form
 
 local Form = new("Frame", {
 	Name = "Form", Parent = Card, LayoutOrder = 2, BackgroundTransparency = 1,
@@ -322,7 +288,6 @@ local Status = label({
 	TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Visible = false,
 })
 
--- "Don't have a key?" divider
 local Or = new("Frame", {
 	Name = "Or", Parent = Form, LayoutOrder = 4, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30),
 })
@@ -365,9 +330,6 @@ if showPremium then
 	new("UIGradient", { Parent = Premium, Color = ColorSequence.new(COLORS.GoldA, COLORS.GoldB) })
 end
 
----------------------------------------------------------------------------------------------
--- Footer
-
 local Footer = new("Frame", {
 	Name = "Footer", Parent = Card, LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 56),
 	BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.97, BorderSizePixel = 0,
@@ -392,7 +354,6 @@ label({
 	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), TextXAlignment = Enum.TextXAlignment.Right,
 })
 
--- Zero-height overlay: holds the glow and the close button outside the list flow
 local Overlay = new("Frame", {
 	Name = "Overlay", Parent = Card, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 0, ZIndex = 0,
 })
@@ -406,9 +367,6 @@ hover(CloseBtn, CloseBtn, { BackgroundTransparency = 0.94 }, { BackgroundTranspa
 
 GlowFrame.Parent = Overlay
 GlowFrame.Position = UDim2.new(0.5, 0, 0, 30)
-
----------------------------------------------------------------------------------------------
--- behaviour
 
 local busy = false
 local connections = { scaleConn }
@@ -428,7 +386,7 @@ local function copy(text, okMsg)
 		pcall(setClip, text)
 		setStatus(okMsg, COLORS.Green)
 	else
-		setStatus(text, COLORS.Sub) -- no clipboard: show it so the user can type it
+		setStatus(text, COLORS.Sub)
 	end
 end
 
@@ -494,7 +452,7 @@ PasteBtn.MouseButton1Click:Connect(function()
 		local ok, text = pcall(getClip)
 		if ok and type(text) == "string" then KeyBox.Text = text:gsub("%s+", "") return end
 	end
-	KeyBox:CaptureFocus() -- executor can't read the clipboard: focus so the user can long-press paste
+	KeyBox:CaptureFocus()
 end)
 
 GetKey.MouseButton1Click:Connect(function() copy(CONFIG.LootLabsLink, "LootLabs link copied — open it in your browser") end)
@@ -503,7 +461,6 @@ DiscordBtn.MouseButton1Click:Connect(function() copy(CONFIG.DiscordLink, "Discor
 WebsiteBtn.MouseButton1Click:Connect(function() copy(CONFIG.WebsiteLink, "Website link copied") end)
 CloseBtn.MouseButton1Click:Connect(close)
 
--- drag (mouse + touch)
 do
 	local dragging, dragStart, startPos
 	table.insert(connections, Card.InputBegan:Connect(function(input)
@@ -522,13 +479,11 @@ do
 	end))
 end
 
--- open animation
 tween(Dim, 0.3, { BackgroundTransparency = 0.5 })
 local target = Scale.Scale
 Scale.Scale = target * 0.9
 tween(Scale, 0.35, { Scale = target })
 
--- saved key: check silently and skip the UI if still valid
 local saved = readSavedKey()
 if saved then
 	KeyBox.Text = saved
