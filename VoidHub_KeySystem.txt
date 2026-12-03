@@ -1,21 +1,14 @@
 local CONFIG = {
 	LootLabsLink = "",
 	PremiumLink = "",
-	DiscordLink = "https://discord.gg/server",
+	DiscordLink = "",
 	WebsiteLink = "https://www.voidon.top",
 	SaveFile = "VoidHub/key.txt",
 	AssetFolder = "VoidHub/assets",
 	AssetBase = "https://pastevoid.lovable.app/pack/oMf8Azh2aJ/",
-
-	SupportedGames = {
-	},
-
-	ValidateKey = function(key)
-		return false, "Key check is not set up yet"
-	end,
-
-	OnUnlocked = function(key)
-	end,
+	LoaderUrl = "",
+	ValidateKey = nil,
+	OnUnlocked = nil,
 }
 
 local ASSETS = {
@@ -27,16 +20,34 @@ local ASSETS = {
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local MarketplaceService = game:GetService("MarketplaceService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 local env = (getgenv and getgenv()) or _G
 
-local hasFs = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
-local getAsset = getcustomasset or getsynasset
-local setClip = setclipboard or toclipboard
-local getClip = getclipboard
+local function fs(name)
+	local f = env[name]
+	if f == nil and getfenv then f = getfenv(0)[name] end
+	return type(f) == "function" and f or nil
+end
+local function try(f, ...)
+	local ok, r = pcall(f, ...)
+	if ok then return r end
+end
+
+local hasFs = fs("writefile") ~= nil and fs("readfile") ~= nil and fs("isfile") ~= nil
+local getAsset = fs("getcustomasset") or fs("getsynasset")
+local setClip = fs("setclipboard") or fs("toclipboard")
+local getClip = fs("getclipboard")
+
+local function httpGet(url)
+	local req = fs("request") or fs("http_request") or (syn and syn.request)
+	if req then
+		local r = try(req, { Url = url, Method = "GET" })
+		if r and (r.StatusCode == nil or r.StatusCode < 400) and type(r.Body) == "string" then return r.Body end
+	end
+	return try(function() return game:HttpGet(url, true) end)
+end
 
 local FONT = "rbxasset://fonts/families/GothamSSm.json"
 local function font(w) return Font.new(FONT, w or Enum.FontWeight.Regular) end
@@ -118,7 +129,7 @@ local function loadAssets()
 			local path = CONFIG.AssetFolder .. "/" .. name .. ".png"
 			local ok = pcall(function()
 				if not isfile(path) then
-					local data = game:HttpGet(CONFIG.AssetBase .. name .. ".png")
+					local data = httpGet(CONFIG.AssetBase .. name .. ".png")
 					if type(data) ~= "string" or data:sub(2, 4) ~= "PNG" then error("bad png") end
 					writefile(path, data)
 				end
@@ -133,7 +144,6 @@ local function loadAssets()
 	local t0 = os.clock()
 	while pending > 0 and os.clock() - t0 < 8 do task.wait() end
 end
-loadAssets()
 
 local function icon(parent, name, size, color, props)
 	local img = new("ImageLabel", {
@@ -159,19 +169,93 @@ end
 local function clearSavedKey()
 	if hasFs and delfile then pcall(function() if isfile(CONFIG.SaveFile) then delfile(CONFIG.SaveFile) end end) end
 end
-local function detectGame()
-	local name = CONFIG.SupportedGames[game.PlaceId]
-	if name then return name, true end
-	local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, game.PlaceId)
-	return (ok and info and info.Name) or "This game", false
+local function describeError(err)
+	local m = tostring(err or ""):lower()
+	if m:find("linked to another device") or m:find("hwid") or m:find("device mismatch") then
+		return "Key is linked to another device, reset it or get a new one", "HWID"
+	elseif m:find("expir") or m:find("inactive") then
+		return "Your key has expired, get a new one", "EXPIRED"
+	elseif m:find("blacklist") or m:find("banned") then
+		return "This key has been blacklisted", "BLACKLIST"
+	elseif m:find("rate") or m:find("cooldown") or m:find("too many") then
+		return "Rate limited, try again in a moment", "RATE"
+	elseif m:find("invalid") or m:find("not found") or m:find("wrong") or m:find("unauthorized") then
+		return "Invalid key", "INVALID"
+	end
+	return "Key check failed: " .. tostring(err), "UNKNOWN"
 end
-local function validate(key)
-	local ok, res, msg = pcall(CONFIG.ValidateKey, key)
-	if not ok then return false, "Key check failed: " .. tostring(res) end
-	return res == true, msg
+
+local function runLoader(key)
+	if CONFIG.LoaderUrl == "" then return false, "Loader URL is not set yet" end
+	env.script_key = key
+	if _G then _G.script_key = key end
+	local done, ok, err = false, false, nil
+	task.spawn(function()
+		local body = httpGet(CONFIG.LoaderUrl)
+		if type(body) ~= "string" or #body < 16 then
+			ok, err, done = false, "Empty or invalid loader response", true
+			return
+		end
+		local ls = fs("loadstring") or loadstring
+		if not ls then
+			ok, err, done = false, "loadstring unavailable", true
+			return
+		end
+		local fn, perr = ls(body)
+		if type(fn) ~= "function" then
+			ok, err, done = false, "Loader parse error: " .. tostring(perr), true
+			return
+		end
+		ok, err = pcall(fn, key)
+		done = true
+	end)
+	local t0 = os.clock()
+	while not done and os.clock() - t0 < 6 do task.wait() end
+	if done then return ok, err end
+	return true
+end
+
+local function checkKey(key)
+	if type(CONFIG.ValidateKey) == "function" then
+		local ok, valid, msg = pcall(CONFIG.ValidateKey, key)
+		if not ok then return false, "UNKNOWN", "Key check failed: " .. tostring(valid) end
+		if valid == true then return true end
+		local text, kind = describeError(msg or "invalid")
+		return false, kind, msg or text
+	end
+	local ok, err = runLoader(key)
+	if ok then return true end
+	local text, kind = describeError(err)
+	return false, kind, text
+end
+
+local function afterValidate(key)
+	if type(CONFIG.ValidateKey) == "function" then
+		if type(CONFIG.OnUnlocked) == "function" then
+			local ok, err = pcall(CONFIG.OnUnlocked, key)
+			if not ok then warn("[Void Hub] OnUnlocked error: " .. tostring(err)) end
+		elseif CONFIG.LoaderUrl ~= "" then
+			runLoader(key)
+		end
+	end
 end
 
 if env.VoidHubKeyUI and env.VoidHubKeyUI.Parent then env.VoidHubKeyUI:Destroy() end
+
+do
+	local saved = readSavedKey()
+	if saved then
+		local ok, kind = checkKey(saved)
+		if ok then
+			env.VoidHubKey = saved
+			task.spawn(afterValidate, saved)
+			return
+		end
+		if kind ~= "UNKNOWN" and kind ~= "RATE" then clearSavedKey() end
+	end
+end
+
+loadAssets()
 
 local guiParent
 do
@@ -256,21 +340,6 @@ local Titles = new("Frame", { Parent = Hero, LayoutOrder = 2, BackgroundTranspar
 text({ Parent = Titles, LayoutOrder = 1, Text = "Void Hub", TextSize = 30, FontFace = font(Enum.FontWeight.Bold) })
 text({ Parent = Titles, LayoutOrder = 2, Text = "Enter your key to continue", TextSize = 15, TextColor3 = C.Sub })
 
-local gameName, supported = detectGame()
-local pc = supported and C.Green or C.Amber
-local Pill = new("Frame", {
-	Name = "GamePill", Parent = Hero, LayoutOrder = 3, AutomaticSize = Enum.AutomaticSize.XY,
-	BackgroundColor3 = pc, BackgroundTransparency = 0.88, BorderSizePixel = 0,
-}, { corner(999), stroke(pc, 0.65), pad(7, 14, 7, 12), list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
-local pillIcon = supported and "icon_check" or "icon_alert"
-if Images[pillIcon] then
-	icon(Pill, pillIcon, 14, pc, { LayoutOrder = 1 })
-else
-	new("Frame", { Parent = Pill, LayoutOrder = 1, Size = UDim2.fromOffset(8, 8), BackgroundColor3 = pc, BorderSizePixel = 0 }, { corner(999) })
-end
-text({ Parent = Pill, LayoutOrder = 2, TextSize = 13, FontFace = font(Enum.FontWeight.Medium), TextColor3 = pc,
-	Text = supported and (gameName .. " supported") or "Game not supported" })
-
 local Form = new("Frame", {
 	Name = "Form", Parent = Body, LayoutOrder = 2, BackgroundTransparency = 1,
 	Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -340,14 +409,21 @@ local function bigButton(name, order, title, sub, iconName, bg, tc, sc)
 	return b
 end
 
+local showPremium = CONFIG.PremiumLink ~= ""
+
 local GetKey = bigButton("GetKeyBtn", 1, "Get Key", "Free via LootLabs", "icon_external", C.Field, WHITE, Color3.fromRGB(138, 138, 138))
 local GetStroke = stroke(WHITE, 0.88)
 GetStroke.Parent = GetKey
 hover(GetKey, GetStroke, { Transparency = 0.88 }, { Transparency = 0.7 })
 
-local Premium = bigButton("PremiumBtn", 2, "Premium", "No key needed", "icon_crown", WHITE, C.GoldText, C.GoldSub)
-local PremiumGrad = new("UIGradient", { Parent = Premium, Color = ColorSequence.new(C.GoldA, C.GoldB) })
-hover(Premium, PremiumGrad, { Rotation = 0 }, { Rotation = 25 })
+local Premium
+if showPremium then
+	Premium = bigButton("PremiumBtn", 2, "Premium", "No key needed", "icon_crown", WHITE, C.GoldText, C.GoldSub)
+	local PremiumGrad = new("UIGradient", { Parent = Premium, Color = ColorSequence.new(C.GoldA, C.GoldB) })
+	hover(Premium, PremiumGrad, { Rotation = 0 }, { Rotation = 25 })
+else
+	GetKey.Size = UDim2.new(1, 0, 1, 0)
+end
 
 local Footer = new("Frame", {
 	Name = "Footer", Parent = Body, LayoutOrder = 3, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 58),
@@ -433,13 +509,11 @@ end
 
 local function unlock(key)
 	saveKey(key)
+	env.VoidHubKey = key
 	setStatus("Key accepted, loading Void Hub", C.Green, "icon_check")
 	task.delay(0.6, function()
 		close()
-		task.spawn(function()
-			local ok, err = pcall(CONFIG.OnUnlocked, key)
-			if not ok then warn("[Void Hub] OnUnlocked error: " .. tostring(err)) end
-		end)
+		task.spawn(afterValidate, key)
 	end)
 end
 
@@ -452,13 +526,14 @@ local function submit()
 	ContinueText.Text = "Checking..."
 	ContinueIcon.Visible = false
 	setStatus(nil)
-	local ok, msg = validate(key)
+	local ok, kind, msg = checkKey(key)
 	busy = false
 	ContinueText.Text = "Continue"
 	ContinueIcon.Visible = Images.icon_arrow ~= nil
 	if ok then
 		unlock(key)
 	else
+		if kind ~= "UNKNOWN" and kind ~= "RATE" then clearSavedKey() end
 		setStatus(msg or "Invalid key", C.Red, "icon_alert")
 		tween(FieldStroke, 0.1, { Color = C.Red, Transparency = 0.3 })
 		task.delay(1.2, function() tween(FieldStroke, 0.3, { Color = WHITE, Transparency = 0.86 }) end)
@@ -475,7 +550,7 @@ PasteBtn.MouseButton1Click:Connect(function()
 	KeyBox:CaptureFocus()
 end)
 GetKey.MouseButton1Click:Connect(function() copy(CONFIG.LootLabsLink, "LootLabs link copied, open it in your browser") end)
-Premium.MouseButton1Click:Connect(function() copy(CONFIG.PremiumLink, "Premium link copied") end)
+if Premium then Premium.MouseButton1Click:Connect(function() copy(CONFIG.PremiumLink, "Premium link copied") end) end
 DiscordBtn.MouseButton1Click:Connect(function() copy(CONFIG.DiscordLink, "Discord link copied") end)
 WebsiteBtn.MouseButton1Click:Connect(function() copy(CONFIG.WebsiteLink, "Website link copied") end)
 CloseBtn.MouseButton1Click:Connect(close)
@@ -505,17 +580,3 @@ task.defer(function()
 	Scale.Scale = target * 0.92
 	tween(Scale, 0.35, { Scale = target })
 end)
-
-local saved = readSavedKey()
-if saved then
-	KeyBox.Text = saved
-	task.spawn(function()
-		setStatus("Checking saved key...", C.Sub)
-		if validate(saved) then
-			unlock(saved)
-		else
-			clearSavedKey()
-			setStatus("Saved key expired, get a new one", C.Amber, "icon_alert")
-		end
-	end)
-end
