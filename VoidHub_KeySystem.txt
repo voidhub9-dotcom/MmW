@@ -1,5 +1,5 @@
 local CONFIG = {
-	LootLabsLink = "",
+	LootLabsLink = "https://flowauth.net/reward/647035931b7937d31d2c841c29b48894",
 	PremiumLink = "",
 	DiscordLink = "",
 	WebsiteLink = "https://www.voidon.top",
