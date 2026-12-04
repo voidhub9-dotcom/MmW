@@ -1,7 +1,7 @@
 local CONFIG = {
 	LootLabsLink = "https://flowauth.net/reward/647035931b7937d31d2c841c29b48894",
-	PremiumLink = "",
-	DiscordLink = "",
+	PremiumLink = "https://voidhub.sellhub.cx",
+	DiscordLink = "https://discord.gg/voidhu",
 	WebsiteLink = "https://www.voidon.top",
 	SaveFile = "VoidHub/key.txt",
 	AssetFolder = "VoidHub/assets",
